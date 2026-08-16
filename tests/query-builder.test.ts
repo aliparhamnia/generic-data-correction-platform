@@ -89,4 +89,85 @@ describe("query builder", () => {
     expect(query.sql).toContain("FOR UPDATE");
     expect(query.params).toEqual(["ord-1"]);
   });
+
+  it("builds mysql queries with question-mark placeholders", () => {
+    const query = buildSelectQuery({
+      table: "orders",
+      columns: ["id", "status"],
+      conditions: [{ field: "id", operator: "equals", value: "ord-1" }],
+      allowedFields: new Set(["id", "status"]),
+      limit: 10,
+      offset: 5,
+      dialect: "mysql",
+    });
+    expect(query.sql).toContain("SELECT `id`, `status` FROM `orders`");
+    expect(query.sql).toContain("WHERE `id` = ?");
+    expect(query.sql).toContain("LIMIT ?");
+    expect(query.sql).toContain("OFFSET ?");
+    expect(query.params).toEqual(["ord-1", 10, 5]);
+  });
+
+  it("builds mssql queries with named placeholders and offset fetch", () => {
+    const query = buildSelectQuery({
+      table: "orders",
+      columns: ["id", "status"],
+      conditions: [{ field: "id", operator: "equals", value: "ord-1" }],
+      allowedFields: new Set(["id", "status"]),
+      limit: 10,
+      offset: 5,
+      dialect: "mssql",
+    });
+    expect(query.sql).toContain("SELECT [id], [status] FROM [orders]");
+    expect(query.sql).toContain("WHERE [id] = @p1");
+    expect(query.sql).toContain("ORDER BY [id] ASC");
+    expect(query.sql).toContain("OFFSET @p2 ROWS");
+    expect(query.sql).toContain("FETCH NEXT @p3 ROWS ONLY");
+    expect(query.params).toEqual(["ord-1", 5, 10]);
+  });
+
+  it("uses dialect-specific locking and now expressions", () => {
+    const mysqlLock = buildFindByIdsQuery({
+      table: "orders",
+      columns: ["id"],
+      primaryKey: "id",
+      ids: ["ord-1"],
+      forUpdate: true,
+      dialect: "mysql",
+    });
+    expect(mysqlLock.sql).toContain("FOR UPDATE");
+
+    const mssqlLock = buildFindByIdsQuery({
+      table: "orders",
+      columns: ["id"],
+      primaryKey: "id",
+      ids: ["ord-1"],
+      forUpdate: true,
+      dialect: "mssql",
+    });
+    expect(mssqlLock.sql).toContain("WITH (UPDLOCK, ROWLOCK, HOLDLOCK)");
+    expect(mssqlLock.sql).not.toContain("FOR UPDATE");
+
+    const mysqlUpdate = buildUpdateQuery({
+      table: "orders",
+      primaryKey: "id",
+      primaryKeyValue: "ord-1",
+      changes: { status: "PAID" },
+      allowedUpdateFields: new Set(["status"]),
+      concurrencyField: "updated_at",
+      dialect: "mysql",
+    });
+    expect(mysqlUpdate.sql).toContain("`updated_at` = NOW(3)");
+
+    const mssqlUpdate = buildUpdateQuery({
+      table: "orders",
+      primaryKey: "id",
+      primaryKeyValue: "ord-1",
+      changes: { status: "PAID" },
+      allowedUpdateFields: new Set(["status"]),
+      concurrencyField: "updated_at",
+      dialect: "mssql",
+    });
+    expect(mssqlUpdate.sql).toContain("[updated_at] = SYSUTCDATETIME()");
+    expect(mssqlUpdate.sql).toContain("[status] = @p1");
+  });
 });

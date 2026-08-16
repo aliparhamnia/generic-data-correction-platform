@@ -4,6 +4,9 @@ export function DiffView({
   items,
 }: {
   items: Array<{
+    operationId?: string;
+    databaseEnv?: string;
+    targetTable?: string;
     recordId: string;
     changedFields: Array<{ field: string; before: unknown; after: unknown }>;
   }>;
@@ -11,8 +14,12 @@ export function DiffView({
   return (
     <div className="space-y-4">
       {items.map((item) => (
-        <div key={item.recordId} className="rounded-lg border p-4">
-          <div className="mb-3 text-sm font-medium">رکورد {item.recordId}</div>
+        <div key={`${item.operationId ?? ""}:${item.recordId}`} className="rounded-lg border p-4">
+          <div className="mb-3 text-sm font-medium">
+            رکورد {item.recordId}
+            {item.targetTable ? ` — ${item.targetTable}` : ""}
+            {item.databaseEnv ? ` (${item.databaseEnv})` : ""}
+          </div>
           <div className="space-y-2">
             {item.changedFields.map((change) => (
               <div key={change.field} className="grid gap-1 rounded-md bg-muted/50 p-3 text-sm">

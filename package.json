@@ -15,6 +15,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "tsx scripts/seed.ts",
+    "db:seed:mssql": "tsx scripts/seed-mssql.ts",
     "db:setup": "prisma migrate deploy && tsx scripts/seed.ts"
   },
   "dependencies": {
@@ -35,6 +36,8 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.487.0",
+    "mssql": "^12.7.0",
+    "mysql2": "^3.23.3",
     "next": "^15.3.1",
     "next-auth": "5.0.0-beta.25",
     "pg": "^8.14.1",
@@ -50,6 +53,7 @@
     "@eslint/eslintrc": "^3.3.1",
     "@playwright/test": "^1.51.1",
     "@types/bcryptjs": "^2.4.6",
+    "@types/mssql": "^12.3.0",
     "@types/node": "^22.14.1",
     "@types/pg": "^8.11.13",
     "@types/react": "^19.1.1",

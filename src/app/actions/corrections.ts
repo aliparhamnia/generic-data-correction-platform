@@ -8,9 +8,11 @@ import {
   getRequest,
   getUseCase,
   listPendingApprovals,
+  listUseCaseHistory,
   listUseCases,
   previewChanges,
   rejectRequest,
+  requestRollback,
   searchRecords,
 } from "@/engine/correction-service";
 
@@ -28,6 +30,8 @@ export async function searchRecordsAction(input: {
   useCaseId: string;
   filters: Record<string, unknown>;
   page?: number;
+  operationId?: string;
+  requestId?: string;
 }) {
   const { actor, ctx } = await requireActor();
   return runAction(ctx.requestId, () => searchRecords(actor, input));
@@ -36,8 +40,13 @@ export async function searchRecordsAction(input: {
 export async function previewChangesAction(input: {
   requestId: string;
   useCaseId: string;
-  recordIds: string[];
-  proposedByRecord: Record<string, Record<string, unknown>>;
+  operations?: Record<
+    string,
+    { recordIds: string[]; proposedByRecord: Record<string, Record<string, unknown>> }
+  >;
+  recordIds?: string[];
+  proposedByRecord?: Record<string, Record<string, unknown>>;
+  operationId?: string;
 }) {
   const { actor, ctx } = await requireActor();
   return runAction(ctx.requestId, () => previewChanges(actor, input));
@@ -66,4 +75,14 @@ export async function getRequestAction(requestId: string) {
 export async function listPendingApprovalsAction() {
   const { actor, ctx } = await requireActor();
   return runAction(ctx.requestId, () => listPendingApprovals(actor));
+}
+
+export async function listUseCaseHistoryAction(useCaseId: string) {
+  const { actor, ctx } = await requireActor();
+  return runAction(ctx.requestId, () => listUseCaseHistory(actor, useCaseId));
+}
+
+export async function requestRollbackAction(input: { requestId: string; reason: string }) {
+  const { actor, ctx } = await requireActor();
+  return runAction(ctx.requestId, () => requestRollback(actor, ctx, input));
 }

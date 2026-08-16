@@ -25,7 +25,8 @@ services:
       TARGET_DATABASE_URL: postgresql://gdcp:gdcp@postgres:5432/target
       AUTH_SECRET: ${AUTH_SECRET:-change-me-in-production-use-openssl-rand}
       AUTH_URL: ${AUTH_URL:-http://localhost:3000}
-      ALLOWED_TARGET_TABLES: orders,customers,payments
+      ALLOWED_TARGET_DATABASE_ENVS: TARGET_DATABASE_URL
+      ALLOWED_TARGETS: TARGET_DATABASE_URL:orders,TARGET_DATABASE_URL:customers,TARGET_DATABASE_URL:payments
       TRUSTED_PROXY_COUNT: "1"
       SEED_PASSWORD: ${SEED_PASSWORD:-Password123!}
     depends_on:

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import type { AllowedFilter, EditableField } from "@/engine/spec/schema";
+import type { AllowedFilter, EditableField, Engine } from "@/engine/spec/schema";
 import { DynamicField } from "@/components/forms/dynamic-field";
 import { ResultGrid } from "@/components/tables/result-grid";
 import { DiffView } from "@/components/diff/diff-view";
@@ -27,35 +27,57 @@ import {
   searchRecordsAction,
 } from "@/app/actions/corrections";
 
+type OperationView = {
+  id: string;
+  engine: Engine;
+  databaseEnv: string;
+  search: { allowedFilters: AllowedFilter[]; select: string[] };
+  selection: { mode: "single" | "multiple"; maxRecords: number };
+  editableFields: EditableField[];
+  target: { table: string; primaryKey: string };
+};
+
 type UseCaseView = {
   id: string;
   name: string;
   description: string;
   version: number;
-  search: { allowedFilters: AllowedFilter[]; select: string[] };
-  selection: { mode: "single" | "multiple"; maxRecords: number };
-  editableFields: EditableField[];
   approval: { required: boolean };
   audit: { reasonRequired: boolean };
-  target: { table: string; primaryKey: string };
+  operations: OperationView[];
 };
 
-const STEPS = ["یافتن رکوردها", "ویرایش داده", "بازبینی تغییرات", "تأیید / تصویب", "نتیجه"];
+type OperationState = {
+  filters: Record<string, unknown>;
+  rows: Array<Record<string, unknown>>;
+  total: number;
+  selectedIds: string[];
+  edits: Record<string, unknown>;
+  searched: boolean;
+};
+
+const STEPS = ["جستجو و ویرایش", "بازبینی تغییرات", "تأیید / تصویب", "نتیجه"];
+
+function emptyOperationState(): OperationState {
+  return { filters: {}, rows: [], total: 0, selectedIds: [], edits: {}, searched: false };
+}
 
 export function CorrectionWizard({ useCase }: { useCase: UseCaseView }) {
   const [step, setStep] = useState(0);
-  const [filters, setFilters] = useState<Record<string, unknown>>({});
   const [requestId, setRequestId] = useState<string | null>(null);
-  const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
-  const [total, setTotal] = useState(0);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [edits, setEdits] = useState<Record<string, unknown>>({});
+  const [activeOp, setActiveOp] = useState(useCase.operations[0]?.id ?? "");
+  const [opState, setOpState] = useState<Record<string, OperationState>>(() =>
+    Object.fromEntries(useCase.operations.map((operation) => [operation.id, emptyOperationState()])),
+  );
   const [preview, setPreview] = useState<{
     selectedRecords: number;
     recordsWithChanges: number;
     totalFieldChanges: number;
     approvalRequired: boolean;
     items: Array<{
+      operationId?: string;
+      databaseEnv?: string;
+      targetTable?: string;
       recordId: string;
       beforeData: Record<string, unknown>;
       afterData: Record<string, unknown>;
@@ -67,53 +89,96 @@ export function CorrectionWizard({ useCase }: { useCase: UseCaseView }) {
   const [result, setResult] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  const primaryKey = useCase.target.primaryKey;
+  const currentOperation = useCase.operations.find((operation) => operation.id === activeOp) ?? useCase.operations[0];
+  const currentState = opState[currentOperation.id] ?? emptyOperationState();
+  const primaryKey = currentOperation.target.primaryKey;
+  const multi = useCase.operations.length > 1;
 
   const initialEdits = useMemo(() => {
-    const first = rows.find((row) => selectedIds.includes(String(row[primaryKey])));
+    const first = currentState.rows.find((row) =>
+      currentState.selectedIds.includes(String(row[primaryKey])),
+    );
     const next: Record<string, unknown> = {};
-    for (const field of useCase.editableFields) {
+    for (const field of currentOperation.editableFields) {
       next[field.field] = first?.[field.field] ?? "";
     }
     return next;
-  }, [rows, selectedIds, useCase.editableFields, primaryKey]);
+  }, [currentState.rows, currentState.selectedIds, currentOperation.editableFields, primaryKey]);
+
+  const hasAnySelection = useCase.operations.some(
+    (operation) => (opState[operation.id]?.selectedIds.length ?? 0) > 0,
+  );
+
+  function updateOperation(id: string, patch: Partial<OperationState>) {
+    setOpState((current) => ({
+      ...current,
+      [id]: { ...(current[id] ?? emptyOperationState()), ...patch },
+    }));
+  }
 
   async function onSearch() {
     setPending(true);
-    const response = await searchRecordsAction({ useCaseId: useCase.id, filters });
+    const response = await searchRecordsAction({
+      useCaseId: useCase.id,
+      operationId: currentOperation.id,
+      filters: currentState.filters,
+      requestId: requestId ?? undefined,
+    });
     setPending(false);
     if (!response.ok) {
       toast.error(`${response.error} (شناسه: ${response.referenceId})`);
       return;
     }
     setRequestId(response.data.requestId);
-    setRows(response.data.rows);
-    setTotal(response.data.total);
-    setSelectedIds([]);
-    setStep(1);
+    updateOperation(currentOperation.id, {
+      rows: response.data.rows,
+      total: response.data.total,
+      selectedIds: [],
+      edits: {},
+      searched: true,
+    });
   }
 
   function toggle(id: string, checked: boolean) {
-    setSelectedIds((current) => {
-      if (!checked) return current.filter((item) => item !== id);
-      if (useCase.selection.mode === "single") return [id];
-      if (current.length >= useCase.selection.maxRecords) return current;
-      return [...current, id];
-    });
+    const selected = currentState.selectedIds;
+    let next = selected;
+    if (!checked) {
+      next = selected.filter((item) => item !== id);
+    } else if (currentOperation.selection.mode === "single") {
+      next = [id];
+    } else if (selected.length < currentOperation.selection.maxRecords) {
+      next = [...selected, id];
+    }
+    updateOperation(currentOperation.id, { selectedIds: next });
   }
 
   async function onPreview() {
     if (!requestId) return;
-    const proposedByRecord: Record<string, Record<string, unknown>> = {};
-    for (const id of selectedIds) {
-      proposedByRecord[id] = { ...initialEdits, ...edits };
+    const operations: Record<
+      string,
+      { recordIds: string[]; proposedByRecord: Record<string, Record<string, unknown>> }
+    > = {};
+    for (const operation of useCase.operations) {
+      const state = opState[operation.id];
+      if (!state || state.selectedIds.length === 0) {
+        continue;
+      }
+      const first = state.rows.find((row) => state.selectedIds.includes(String(row[operation.target.primaryKey])));
+      const baseline: Record<string, unknown> = {};
+      for (const field of operation.editableFields) {
+        baseline[field.field] = first?.[field.field] ?? "";
+      }
+      const proposedByRecord: Record<string, Record<string, unknown>> = {};
+      for (const id of state.selectedIds) {
+        proposedByRecord[id] = { ...baseline, ...state.edits };
+      }
+      operations[operation.id] = { recordIds: state.selectedIds, proposedByRecord };
     }
     setPending(true);
     const response = await previewChangesAction({
       requestId,
       useCaseId: useCase.id,
-      recordIds: selectedIds,
-      proposedByRecord,
+      operations,
     });
     setPending(false);
     if (!response.ok) {
@@ -121,7 +186,7 @@ export function CorrectionWizard({ useCase }: { useCase: UseCaseView }) {
       return;
     }
     setPreview(response.data);
-    setStep(2);
+    setStep(1);
   }
 
   async function onConfirm() {
@@ -135,7 +200,7 @@ export function CorrectionWizard({ useCase }: { useCase: UseCaseView }) {
       return;
     }
     setResult(response.data.status);
-    setStep(4);
+    setStep(3);
   }
 
   return (
@@ -145,12 +210,16 @@ export function CorrectionWizard({ useCase }: { useCase: UseCaseView }) {
         <p className="mt-1 text-muted-foreground">{useCase.description}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Badge variant="secondary">نسخه {useCase.version}</Badge>
-          <Badge variant="outline">{useCase.target.table}</Badge>
+          {useCase.operations.map((operation) => (
+            <Badge key={operation.id} variant="outline">
+              {operation.target.table} ({operation.engine})
+            </Badge>
+          ))}
           {useCase.approval.required ? <Badge>نیاز به تصویب</Badge> : <Badge variant="secondary">اعمال مستقیم</Badge>}
         </div>
       </div>
 
-      <ol className="grid grid-cols-2 gap-2 text-sm md:grid-cols-5">
+      <ol className="grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
         {STEPS.map((label, index) => (
           <li
             key={label}
@@ -162,76 +231,100 @@ export function CorrectionWizard({ useCase }: { useCase: UseCaseView }) {
       </ol>
 
       {step === 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>یافتن رکوردهای مشکل‌دار</CardTitle>
-            <CardDescription>فقط فیلترهای مجاز این مورد استفاده نمایش داده می‌شوند.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {useCase.search.allowedFilters.map((field) => (
-              <DynamicField
-                key={field.field}
-                field={field}
-                value={filters[field.field]}
-                onChange={(value) => setFilters((current) => ({ ...current, [field.field]: value }))}
-              />
-            ))}
-            <Button onClick={onSearch} disabled={pending}>
-              جستجو
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {step === 1 && (
         <div className="space-y-4">
+          {multi ? (
+            <div className="flex flex-wrap gap-2">
+              {useCase.operations.map((operation) => (
+                <Button
+                  key={operation.id}
+                  type="button"
+                  variant={operation.id === currentOperation.id ? "default" : "outline"}
+                  onClick={() => setActiveOp(operation.id)}
+                >
+                  {operation.target.table}
+                </Button>
+              ))}
+            </div>
+          ) : null}
           <Card>
             <CardHeader>
-              <CardTitle>نتایج</CardTitle>
+              <CardTitle>یافتن رکوردهای مشکل‌دار</CardTitle>
               <CardDescription>
-                {total} رکورد پیدا شد. حداکثر انتخاب: {useCase.selection.maxRecords}
+                {currentOperation.target.table} — {currentOperation.databaseEnv}
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              <ResultGrid
-                columns={useCase.search.select}
-                primaryKey={primaryKey}
-                rows={rows}
-                selectedIds={selectedIds}
-                onToggle={toggle}
-                maxRecords={useCase.selection.maxRecords}
-              />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>ویرایش فیلدهای مجاز</CardTitle>
-              <CardDescription>فقط ستون‌های تعریف‌شده در مشخصات قابل تغییر هستند. کلید اصلی فقط خواندنی است.</CardDescription>
-            </CardHeader>
             <CardContent className="space-y-4">
-              <div className="text-sm text-muted-foreground">رکوردهای انتخاب‌شده: {selectedIds.join("، ") || "—"}</div>
-              {useCase.editableFields.map((field) => (
+              {currentOperation.search.allowedFilters.map((field) => (
                 <DynamicField
                   key={field.field}
                   field={field}
-                  value={edits[field.field] ?? initialEdits[field.field]}
-                  onChange={(value) => setEdits((current) => ({ ...current, [field.field]: value }))}
+                  value={currentState.filters[field.field]}
+                  onChange={(value) =>
+                    updateOperation(currentOperation.id, {
+                      filters: { ...currentState.filters, [field.field]: value },
+                    })
+                  }
                 />
               ))}
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setStep(0)}>
-                  بازگشت
-                </Button>
-                <Button onClick={onPreview} disabled={pending || selectedIds.length === 0}>
-                  پیش‌نمایش تغییرات
-                </Button>
-              </div>
+              <Button onClick={onSearch} disabled={pending}>
+                جستجو
+              </Button>
             </CardContent>
           </Card>
+          {currentState.searched ? (
+            <>
+              <Card>
+                <CardHeader>
+                  <CardTitle>نتایج</CardTitle>
+                  <CardDescription>
+                    {currentState.total} رکورد پیدا شد. حداکثر انتخاب: {currentOperation.selection.maxRecords}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <ResultGrid
+                    columns={currentOperation.search.select}
+                    primaryKey={primaryKey}
+                    rows={currentState.rows}
+                    selectedIds={currentState.selectedIds}
+                    onToggle={toggle}
+                    maxRecords={currentOperation.selection.maxRecords}
+                  />
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>ویرایش فیلدهای مجاز</CardTitle>
+                  <CardDescription>
+                    فقط ستون‌های تعریف‌شده در مشخصات قابل تغییر هستند. کلید اصلی فقط خواندنی است.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="text-sm text-muted-foreground">
+                    رکوردهای انتخاب‌شده: {currentState.selectedIds.join("، ") || "—"}
+                  </div>
+                  {currentOperation.editableFields.map((field) => (
+                    <DynamicField
+                      key={field.field}
+                      field={field}
+                      value={currentState.edits[field.field] ?? initialEdits[field.field]}
+                      onChange={(value) =>
+                        updateOperation(currentOperation.id, {
+                          edits: { ...currentState.edits, [field.field]: value },
+                        })
+                      }
+                    />
+                  ))}
+                  <Button onClick={onPreview} disabled={pending || !hasAnySelection}>
+                    پیش‌نمایش تغییرات
+                  </Button>
+                </CardContent>
+              </Card>
+            </>
+          ) : null}
         </div>
       )}
 
-      {step === 2 && preview && (
+      {step === 1 && preview && (
         <Card>
           <CardHeader>
             <CardTitle>بازبینی تغییرات</CardTitle>
@@ -242,31 +335,29 @@ export function CorrectionWizard({ useCase }: { useCase: UseCaseView }) {
           <CardContent className="space-y-4">
             <DiffView items={preview.items} />
             <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setStep(1)}>
+              <Button variant="outline" onClick={() => setStep(0)}>
                 بازگشت
               </Button>
-              <Button onClick={() => setStep(3)}>ادامه به تأیید</Button>
+              <Button onClick={() => setStep(2)}>ادامه به تأیید</Button>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {step === 3 && preview && (
+      {step === 2 && preview && (
         <Card>
           <CardHeader>
             <CardTitle>تأیید نهایی</CardTitle>
             <CardDescription>هنوز هیچ تغییری در دیتابیس اعمال نشده است.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p>
-              شما در حال تغییر {preview.recordsWithChanges} رکورد هستید. این عملیات قابل بازگشت خودکار نیست.
-            </p>
+            <p>شما در حال تغییر {preview.recordsWithChanges} رکورد هستید. این عملیات قابل بازگشت خودکار نیست.</p>
             <div className="space-y-2">
               <Label htmlFor="reason">دلیل</Label>
               <Textarea id="reason" value={reason} onChange={(event) => setReason(event.target.value)} />
             </div>
             <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setStep(2)}>
+              <Button variant="outline" onClick={() => setStep(1)}>
                 بازگشت
               </Button>
               <Button onClick={() => setConfirmOpen(true)} disabled={reason.trim().length < 8}>
@@ -277,7 +368,7 @@ export function CorrectionWizard({ useCase }: { useCase: UseCaseView }) {
         </Card>
       )}
 
-      {step === 4 && (
+      {step === 3 && (
         <Card>
           <CardHeader>
             <CardTitle>نتیجه</CardTitle>

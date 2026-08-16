@@ -1,4 +1,4 @@
-import type { CorrectionSpec, ValidationRule } from "@/engine/spec/schema";
+import type { CorrectionOperation, ValidationRule } from "@/engine/spec/schema";
 import { AppError } from "@/lib/errors";
 import { isImmutableColumn } from "@/lib/security/identifiers";
 
@@ -81,22 +81,22 @@ function applySimpleRule(
 }
 
 export function validateProposedChanges(
-  spec: CorrectionSpec,
+  operation: CorrectionOperation,
   proposed: Record<string, unknown>,
   current: Record<string, unknown>,
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  const editable = new Map(spec.editableFields.map((field) => [field.field, field]));
+  const editable = new Map(operation.editableFields.map((field) => [field.field, field]));
 
   for (const key of Object.keys(proposed)) {
-    if (!editable.has(key) || isImmutableColumn(key) || key === spec.target.primaryKey) {
+    if (!editable.has(key) || isImmutableColumn(key) || key === operation.target.primaryKey) {
       issues.push({ field: key, message: `ستون ${key} قابل ویرایش نیست.` });
     }
   }
 
   const merged: Record<string, unknown> = { ...current, ...proposed };
 
-  for (const field of spec.editableFields) {
+  for (const field of operation.editableFields) {
     const value = merged[field.field];
     if (field.required && (value === undefined || value === null || value === "")) {
       issues.push({ field: field.field, message: `${field.label} الزامی است.` });
@@ -112,7 +112,7 @@ export function validateProposedChanges(
     }
   }
 
-  for (const rule of spec.validation) {
+  for (const rule of operation.validation) {
     if (rule.type === "conditional") {
       if (matches(merged[rule.when.field], rule.when.operator, rule.when.value)) {
         for (const inner of rule.rules) {
@@ -136,11 +136,11 @@ export function validateProposedChanges(
 }
 
 export function assertValidProposedChanges(
-  spec: CorrectionSpec,
+  operation: CorrectionOperation,
   proposed: Record<string, unknown>,
   current: Record<string, unknown>,
 ) {
-  const issues = validateProposedChanges(spec, proposed, current);
+  const issues = validateProposedChanges(operation, proposed, current);
   if (issues.length > 0) {
     throw new AppError("VALIDATION_FAILED", issues.map((issue) => issue.message).join(" "));
   }

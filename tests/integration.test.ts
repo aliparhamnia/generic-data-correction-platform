@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { PrismaClient, type Role } from "@prisma/client";
-import { PostgresAdapter } from "@/db/adapters/postgres-adapter";
+import { createPostgresAdapter } from "@/db/adapters/postgres-adapter";
 import {
   confirmChanges,
   previewChanges,
+  requestRollback,
   searchRecords,
   type Actor,
 } from "@/engine/correction-service";
@@ -99,7 +100,7 @@ describe.skipIf(!hasDb)("integration workflow", () => {
   });
 
   it("rolls back partial multi-row updates", async () => {
-    const adapter = new PostgresAdapter();
+    const adapter = createPostgresAdapter("TARGET_DATABASE_URL");
     await expect(
       adapter.executeTransaction(async (tx) => {
         await tx.executeUpdate({
@@ -138,5 +139,102 @@ describe.skipIf(!hasDb)("integration workflow", () => {
         reason: "Idempotency check for duplicate execute.",
       }),
     ).rejects.toMatchObject({ code: "IDEMPOTENT_SKIP" });
+  });
+
+  it("rolls back a completed request and skips already-restored rows", async () => {
+    await pool.query(`UPDATE orders SET status = 'PENDING', payment_status = 'PAID' WHERE id = 'ord-1004'`);
+    const search = await searchRecords(operator, {
+      useCaseId: "fix-order-status",
+      filters: { id: "ord-1004" },
+    });
+    await previewChanges(operator, {
+      requestId: search.requestId,
+      useCaseId: "fix-order-status",
+      recordIds: ["ord-1004"],
+      proposedByRecord: { "ord-1004": { status: "PAID" } },
+    });
+    await confirmChanges(operator, ctx(operator.id, operator.email), {
+      requestId: search.requestId,
+      reason: "Order paid; status should move to PAID.",
+    });
+    const afterExecute = await pool.query(`SELECT status FROM orders WHERE id = 'ord-1004'`);
+    expect(afterExecute.rows[0].status).toBe("PAID");
+
+    const rolled = await requestRollback(operator, ctx(operator.id, operator.email), {
+      requestId: search.requestId,
+      reason: "Need to restore the previous order status.",
+    });
+    expect(rolled.status).toBe("ROLLED_BACK");
+    const afterRollback = await pool.query(`SELECT status FROM orders WHERE id = 'ord-1004'`);
+    expect(afterRollback.rows[0].status).toBe("PENDING");
+
+    const audit = await prisma.auditLog.findFirst({
+      where: { targetRecordId: "ord-1004", action: "ROLLBACK" },
+      orderBy: { timestamp: "desc" },
+    });
+    expect(audit?.status).toBe("COMPLETED");
+
+    await expect(
+      requestRollback(operator, ctx(operator.id, operator.email), {
+        requestId: search.requestId,
+        reason: "Need to restore the previous order status.",
+      }),
+    ).rejects.toMatchObject({ code: "IDEMPOTENT_SKIP" });
+  });
+
+  it("skips rollback when the row already matches beforeData", async () => {
+    await pool.query(`UPDATE orders SET status = 'PENDING', payment_status = 'PAID' WHERE id = 'ord-1003'`);
+    const search = await searchRecords(operator, {
+      useCaseId: "fix-order-status",
+      filters: { id: "ord-1003" },
+    });
+    await previewChanges(operator, {
+      requestId: search.requestId,
+      useCaseId: "fix-order-status",
+      recordIds: ["ord-1003"],
+      proposedByRecord: { "ord-1003": { status: "PAID" } },
+    });
+    await confirmChanges(operator, ctx(operator.id, operator.email), {
+      requestId: search.requestId,
+      reason: "Prepare a completed request for idempotent rollback.",
+    });
+    await pool.query(`UPDATE orders SET status = 'PENDING', updated_at = NOW() WHERE id = 'ord-1003'`);
+    const rolled = await requestRollback(operator, ctx(operator.id, operator.email), {
+      requestId: search.requestId,
+      reason: "Row was already restored manually before retry.",
+    });
+    expect(rolled.status).toBe("ROLLED_BACK");
+    const row = await pool.query(`SELECT status FROM orders WHERE id = 'ord-1003'`);
+    expect(row.rows[0].status).toBe("PENDING");
+  });
+
+  it("fails rollback with CONFLICT when the row matches neither after nor before", async () => {
+    await pool.query(`UPDATE orders SET status = 'PENDING', payment_status = 'PAID' WHERE id = 'ord-1001'`);
+    const search = await searchRecords(operator, {
+      useCaseId: "fix-order-status",
+      filters: { id: "ord-1001" },
+    });
+    await previewChanges(operator, {
+      requestId: search.requestId,
+      useCaseId: "fix-order-status",
+      recordIds: ["ord-1001"],
+      proposedByRecord: { "ord-1001": { status: "PAID" } },
+    });
+    await confirmChanges(operator, ctx(operator.id, operator.email), {
+      requestId: search.requestId,
+      reason: "Execute so we can test a concurrent rollback conflict.",
+    });
+    await pool.query(`UPDATE orders SET status = 'CANCELLED', updated_at = NOW() WHERE id = 'ord-1001'`);
+    await expect(
+      requestRollback(operator, ctx(operator.id, operator.email), {
+        requestId: search.requestId,
+        reason: "Someone else changed this row after execute.",
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+
+    const request = await prisma.correctionRequest.findUnique({ where: { id: search.requestId } });
+    expect(request?.status).toBe("COMPLETED");
+    const row = await pool.query(`SELECT status FROM orders WHERE id = 'ord-1001'`);
+    expect(row.rows[0].status).toBe("CANCELLED");
   });
 });

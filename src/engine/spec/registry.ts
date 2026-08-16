@@ -1,5 +1,5 @@
 import path from "path";
-import { getEnv, getAllowedTargetTables } from "@/lib/env";
+import { getEnv, isAllowedDatabaseEnv, isTargetAllowed } from "@/lib/env";
 import { FileSystemSpecProvider } from "./filesystem-provider";
 import { correctionSpecSchema, type CorrectionSpec } from "./schema";
 import { AppError } from "@/lib/errors";
@@ -39,6 +39,20 @@ export async function getEnabledSpec(id: string): Promise<CorrectionSpec> {
   return spec;
 }
 
+export async function getSpecJsonForDownload(id: string) {
+  const provider = getSpecProvider();
+  const loaded = await provider.getById(id);
+  if (!loaded) {
+    throw new AppError("SPEC_NOT_FOUND", "مورد استفاده پیدا نشد.", 404);
+  }
+  const json = loaded.spec;
+  if (!json) {
+    throw new AppError("SPEC_NOT_FOUND", "محتوای مشخصات برای دانلود موجود نیست.", 404);
+  }
+  const filename = loaded.valid ? `${loaded.spec.id}.json` : (loaded.issues.file ?? `${id}.json`);
+  return { filename, json, valid: loaded.valid };
+}
+
 export async function getSpecById(id: string): Promise<CorrectionSpec> {
   const provider = getSpecProvider();
   const loaded = await provider.getById(id);
@@ -59,30 +73,21 @@ export async function getSpecById(id: string): Promise<CorrectionSpec> {
 }
 
 export function assertSpecSafety(spec: CorrectionSpec) {
-  const allowedTables = getAllowedTargetTables();
-  if (!allowedTables.has(spec.target.table)) {
-    throw new AppError("TABLE_NOT_ALLOWED", "جدول هدف در فهرست مجاز نیست.", 403);
-  }
-
-  const allowedColumns = new Set([
-    spec.target.primaryKey,
-    spec.target.concurrencyField,
-    ...spec.search.select,
-    ...spec.search.allowedFilters.map((filter) => filter.field),
-    ...spec.search.baseConditions.map((condition) => condition.field),
-    ...spec.editableFields.map((field) => field.field),
-  ]);
-
-  for (const column of allowedColumns) {
-    if (!column) continue;
-  }
-
-  for (const field of spec.editableFields) {
-    if (isImmutableColumn(field.field) || field.field === spec.target.primaryKey) {
-      throw new AppError("IMMUTABLE_FIELD", `ستون ${field.field} قابل ویرایش نیست.`, 400);
+  for (const operation of spec.operations) {
+    if (!isAllowedDatabaseEnv(operation.databaseEnv)) {
+      throw new AppError("DATABASE_NOT_ALLOWED", "دیتابیس مقصد در فهرست مجاز نیست.", 403);
     }
-    if (!spec.search.select.includes(field.field)) {
-      throw new AppError("EDITABLE_NOT_SELECTED", "فیلد قابل ویرایش باید در select باشد.", 400);
+    if (!isTargetAllowed(operation.databaseEnv, operation.target.table)) {
+      throw new AppError("TABLE_NOT_ALLOWED", "جدول هدف در فهرست مجاز نیست.", 403);
+    }
+
+    for (const field of operation.editableFields) {
+      if (isImmutableColumn(field.field) || field.field === operation.target.primaryKey) {
+        throw new AppError("IMMUTABLE_FIELD", `ستون ${field.field} قابل ویرایش نیست.`, 400);
+      }
+      if (!operation.search.select.includes(field.field)) {
+        throw new AppError("EDITABLE_NOT_SELECTED", "فیلد قابل ویرایش باید در select باشد.", 400);
+      }
     }
   }
 }

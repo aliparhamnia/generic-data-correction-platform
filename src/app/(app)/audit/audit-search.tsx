@@ -15,6 +15,7 @@ type AuditRow = {
   useCaseId: string;
   action: string;
   targetTable: string;
+  database?: string;
   targetRecordId: string;
   status: string;
   reason: string | null;
@@ -60,6 +61,7 @@ export function AuditSearch({ initial }: { initial: AuditRow[] }) {
             <TableHead>کاربر</TableHead>
             <TableHead>مورد استفاده</TableHead>
             <TableHead>جدول</TableHead>
+            <TableHead>دیتابیس</TableHead>
             <TableHead>رکورد</TableHead>
             <TableHead>وضعیت</TableHead>
             <TableHead>دلیل</TableHead>
@@ -72,6 +74,7 @@ export function AuditSearch({ initial }: { initial: AuditRow[] }) {
               <TableCell>{row.username}</TableCell>
               <TableCell>{row.useCaseId}</TableCell>
               <TableCell>{row.targetTable}</TableCell>
+              <TableCell>{row.database ?? "—"}</TableCell>
               <TableCell>{row.targetRecordId}</TableCell>
               <TableCell>{row.status}</TableCell>
               <TableCell>{row.reason}</TableCell>

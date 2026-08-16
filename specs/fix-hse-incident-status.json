@@ -1,0 +1,88 @@
+{
+  "id": "fix-hse-incident-status",
+  "name": "اصلاح وضعیت حادثه HSE",
+  "description": "بستن حوادثی که تحقیق آن‌ها تمام شده اما وضعیت حادثه هنوز باز است (دیتابیس MSSQL)",
+  "version": 1,
+  "enabled": true,
+  "operations": [
+    {
+      "id": "incident-status",
+      "databaseEnv": "TARGET_HSE_URL",
+      "engine": "mssql",
+      "target": {
+        "table": "hse_incidents",
+        "schema": "dbo",
+        "primaryKey": "id",
+        "concurrencyField": "updated_at"
+      },
+      "search": {
+        "type": "query",
+        "allowedFilters": [
+          {
+            "field": "id",
+            "label": "شناسه حادثه",
+            "type": "string",
+            "operator": "equals",
+            "required": false
+          },
+          {
+            "field": "site_code",
+            "label": "کد سایت",
+            "type": "string",
+            "operator": "equals",
+            "required": false
+          }
+        ],
+        "baseConditions": [
+          {
+            "field": "investigation_status",
+            "operator": "equals",
+            "value": "COMPLETED"
+          },
+          {
+            "field": "status",
+            "operator": "equals",
+            "value": "OPEN"
+          }
+        ],
+        "select": ["id", "site_code", "title", "status", "investigation_status", "updated_at"],
+        "defaultLimit": 50,
+        "maxLimit": 100
+      },
+      "selection": {
+        "mode": "multiple",
+        "maxRecords": 50
+      },
+      "editableFields": [
+        {
+          "field": "status",
+          "label": "وضعیت حادثه",
+          "type": "select",
+          "required": true,
+          "options": ["OPEN", "MONITORING", "CLOSED"]
+        }
+      ],
+      "validation": [
+        {
+          "type": "required",
+          "field": "status"
+        },
+        {
+          "type": "enum",
+          "field": "status",
+          "values": ["OPEN", "MONITORING", "CLOSED"]
+        }
+      ],
+      "update": {
+        "strategy": "update-by-primary-key"
+      }
+    }
+  ],
+  "approval": {
+    "required": false,
+    "secondApprovalRequired": false
+  },
+  "audit": {
+    "reasonRequired": true
+  }
+}

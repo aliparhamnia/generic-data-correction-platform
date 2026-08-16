@@ -1,5 +1,12 @@
 import type { Condition, Operator } from "@/engine/spec/schema";
-import { quoteIdent } from "@/lib/security/identifiers";
+import {
+  castToText,
+  countExpression,
+  nowExpression,
+  placeholder,
+  quoteIdent,
+  type SqlDialect,
+} from "@/lib/security/identifiers";
 import { AppError } from "@/lib/errors";
 
 export type BoundQuery = {
@@ -7,64 +14,73 @@ export type BoundQuery = {
   params: unknown[];
 };
 
-const OPERATOR_SQL: Record<
-  Operator,
-  (column: string, params: unknown[], value: unknown) => string
-> = {
-  equals: (column, params, value) => {
+export type QueryDialect = SqlDialect;
+
+function ph(params: unknown[], dialect: SqlDialect): string {
+  return placeholder(params.length, dialect);
+}
+
+function qualifiedTable(table: string, schema: string | undefined, dialect: SqlDialect): string {
+  return schema ? `${quoteIdent(schema, dialect)}.${quoteIdent(table, dialect)}` : quoteIdent(table, dialect);
+}
+
+type OperatorFn = (column: string, params: unknown[], value: unknown, dialect: SqlDialect) => string;
+
+const OPERATOR_SQL: Record<Operator, OperatorFn> = {
+  equals: (column, params, value, dialect) => {
     params.push(value);
-    return `${column} = $${params.length}`;
+    return `${column} = ${ph(params, dialect)}`;
   },
-  notEquals: (column, params, value) => {
+  notEquals: (column, params, value, dialect) => {
     params.push(value);
-    return `${column} <> $${params.length}`;
+    return `${column} <> ${ph(params, dialect)}`;
   },
-  contains: (column, params, value) => {
+  contains: (column, params, value, dialect) => {
     params.push(`%${String(value)}%`);
-    return `${column}::text LIKE $${params.length}`;
+    return `${castToText(column, dialect)} LIKE ${ph(params, dialect)}`;
   },
-  startsWith: (column, params, value) => {
+  startsWith: (column, params, value, dialect) => {
     params.push(`${String(value)}%`);
-    return `${column}::text LIKE $${params.length}`;
+    return `${castToText(column, dialect)} LIKE ${ph(params, dialect)}`;
   },
-  endsWith: (column, params, value) => {
+  endsWith: (column, params, value, dialect) => {
     params.push(`%${String(value)}`);
-    return `${column}::text LIKE $${params.length}`;
+    return `${castToText(column, dialect)} LIKE ${ph(params, dialect)}`;
   },
-  greaterThan: (column, params, value) => {
+  greaterThan: (column, params, value, dialect) => {
     params.push(value);
-    return `${column} > $${params.length}`;
+    return `${column} > ${ph(params, dialect)}`;
   },
-  lessThan: (column, params, value) => {
+  lessThan: (column, params, value, dialect) => {
     params.push(value);
-    return `${column} < $${params.length}`;
+    return `${column} < ${ph(params, dialect)}`;
   },
-  greaterThanOrEqual: (column, params, value) => {
+  greaterThanOrEqual: (column, params, value, dialect) => {
     params.push(value);
-    return `${column} >= $${params.length}`;
+    return `${column} >= ${ph(params, dialect)}`;
   },
-  lessThanOrEqual: (column, params, value) => {
+  lessThanOrEqual: (column, params, value, dialect) => {
     params.push(value);
-    return `${column} <= $${params.length}`;
+    return `${column} <= ${ph(params, dialect)}`;
   },
-  in: (column, params, value) => {
+  in: (column, params, value, dialect) => {
     if (!Array.isArray(value) || value.length === 0) {
       throw new AppError("INVALID_FILTER", "عملگر in به آرایه غیرخالی نیاز دارد.");
     }
     const placeholders = value.map((item) => {
       params.push(item);
-      return `$${params.length}`;
+      return ph(params, dialect);
     });
     return `${column} IN (${placeholders.join(", ")})`;
   },
   isNull: (column) => `${column} IS NULL`,
   isNotNull: (column) => `${column} IS NOT NULL`,
-  between: (column, params, value) => {
+  between: (column, params, value, dialect) => {
     if (!Array.isArray(value) || value.length !== 2) {
       throw new AppError("INVALID_FILTER", "عملگر between به دو مقدار نیاز دارد.");
     }
     params.push(value[0], value[1]);
-    return `${column} BETWEEN $${params.length - 1} AND $${params.length}`;
+    return `${column} BETWEEN ${placeholder(params.length - 1, dialect)} AND ${placeholder(params.length, dialect)}`;
   },
 };
 
@@ -72,6 +88,7 @@ export function buildWhereClause(
   conditions: Condition[],
   allowedFields: Set<string>,
   params: unknown[] = [],
+  dialect: SqlDialect = "postgres",
 ): string | null {
   if (conditions.length === 0) {
     return null;
@@ -80,8 +97,8 @@ export function buildWhereClause(
     if (!allowedFields.has(condition.field)) {
       throw new AppError("FIELD_NOT_ALLOWED", "فیلتر روی ستون غیرمجاز مجاز نیست.", 403);
     }
-    const column = quoteIdent(condition.field);
-    return OPERATOR_SQL[condition.operator](column, params, condition.value);
+    const column = quoteIdent(condition.field, dialect);
+    return OPERATOR_SQL[condition.operator](column, params, condition.value, dialect);
   });
   return parts.join(" AND ");
 }
@@ -95,7 +112,9 @@ export function buildSelectQuery(input: {
   sort?: { field: string; direction: "asc" | "desc" };
   limit: number;
   offset: number;
+  dialect?: SqlDialect;
 }): BoundQuery {
+  const dialect = input.dialect ?? "postgres";
   if (input.columns.length === 0) {
     throw new AppError("INVALID_QUERY", "ستون‌های select باید صریح باشند.");
   }
@@ -106,28 +125,39 @@ export function buildSelectQuery(input: {
     throw new AppError("INVALID_OFFSET", "صفحه‌بندی نامعتبر است.");
   }
 
-  const table = input.schema
-    ? `${quoteIdent(input.schema)}.${quoteIdent(input.table)}`
-    : quoteIdent(input.table);
-  const selectList = input.columns.map(quoteIdent).join(", ");
+  const table = qualifiedTable(input.table, input.schema, dialect);
+  const selectList = input.columns.map((column) => quoteIdent(column, dialect)).join(", ");
   const params: unknown[] = [];
-  const where = buildWhereClause(input.conditions, input.allowedFields, params);
+  const where = buildWhereClause(input.conditions, input.allowedFields, params, dialect);
 
   let sql = `SELECT ${selectList} FROM ${table}`;
   if (where) {
     sql += ` WHERE ${where}`;
   }
-  if (input.sort) {
-    if (!input.allowedFields.has(input.sort.field)) {
+
+  const sortField = input.sort?.field ?? (dialect === "mssql" ? input.columns[0] : undefined);
+  if (sortField) {
+    if (!input.allowedFields.has(sortField) && !(dialect === "mssql" && input.columns.includes(sortField))) {
       throw new AppError("FIELD_NOT_ALLOWED", "مرتب‌سازی روی ستون غیرمجاز مجاز نیست.", 403);
     }
-    const direction = input.sort.direction === "desc" ? "DESC" : "ASC";
-    sql += ` ORDER BY ${quoteIdent(input.sort.field)} ${direction}`;
+    if (input.sort && !input.allowedFields.has(input.sort.field)) {
+      throw new AppError("FIELD_NOT_ALLOWED", "مرتب‌سازی روی ستون غیرمجاز مجاز نیست.", 403);
+    }
+    const direction = input.sort?.direction === "desc" ? "DESC" : "ASC";
+    sql += ` ORDER BY ${quoteIdent(sortField, dialect)} ${direction}`;
   }
-  params.push(input.limit);
-  sql += ` LIMIT $${params.length}`;
-  params.push(input.offset);
-  sql += ` OFFSET $${params.length}`;
+
+  if (dialect === "mssql") {
+    params.push(input.offset);
+    sql += ` OFFSET ${ph(params, dialect)} ROWS`;
+    params.push(input.limit);
+    sql += ` FETCH NEXT ${ph(params, dialect)} ROWS ONLY`;
+  } else {
+    params.push(input.limit);
+    sql += ` LIMIT ${ph(params, dialect)}`;
+    params.push(input.offset);
+    sql += ` OFFSET ${ph(params, dialect)}`;
+  }
   return { sql, params };
 }
 
@@ -136,13 +166,13 @@ export function buildCountQuery(input: {
   schema?: string;
   conditions: Condition[];
   allowedFields: Set<string>;
+  dialect?: SqlDialect;
 }): BoundQuery {
-  const table = input.schema
-    ? `${quoteIdent(input.schema)}.${quoteIdent(input.table)}`
-    : quoteIdent(input.table);
+  const dialect = input.dialect ?? "postgres";
+  const table = qualifiedTable(input.table, input.schema, dialect);
   const params: unknown[] = [];
-  const where = buildWhereClause(input.conditions, input.allowedFields, params);
-  let sql = `SELECT COUNT(*)::int AS count FROM ${table}`;
+  const where = buildWhereClause(input.conditions, input.allowedFields, params, dialect);
+  let sql = `SELECT ${countExpression(dialect)} FROM ${table}`;
   if (where) {
     sql += ` WHERE ${where}`;
   }
@@ -158,7 +188,9 @@ export function buildUpdateQuery(input: {
   allowedUpdateFields: Set<string>;
   concurrencyField?: string;
   expectedConcurrencyValue?: unknown;
+  dialect?: SqlDialect;
 }): BoundQuery {
+  const dialect = input.dialect ?? "postgres";
   const entries = Object.entries(input.changes);
   if (entries.length === 0) {
     throw new AppError("NO_CHANGES", "هیچ تغییری برای اعمال وجود ندارد.");
@@ -169,25 +201,23 @@ export function buildUpdateQuery(input: {
     }
   }
 
-  const table = input.schema
-    ? `${quoteIdent(input.schema)}.${quoteIdent(input.table)}`
-    : quoteIdent(input.table);
+  const table = qualifiedTable(input.table, input.schema, dialect);
   const params: unknown[] = [];
   const setParts = entries.map(([field, value]) => {
     params.push(value);
-    return `${quoteIdent(field)} = $${params.length}`;
+    return `${quoteIdent(field, dialect)} = ${ph(params, dialect)}`;
   });
 
   if (input.concurrencyField && input.concurrencyField !== input.primaryKey) {
-    setParts.push(`${quoteIdent(input.concurrencyField)} = NOW()`);
+    setParts.push(`${quoteIdent(input.concurrencyField, dialect)} = ${nowExpression(dialect)}`);
   }
 
   params.push(input.primaryKeyValue);
-  let sql = `UPDATE ${table} SET ${setParts.join(", ")} WHERE ${quoteIdent(input.primaryKey)} = $${params.length}`;
+  let sql = `UPDATE ${table} SET ${setParts.join(", ")} WHERE ${quoteIdent(input.primaryKey, dialect)} = ${ph(params, dialect)}`;
 
   if (input.concurrencyField && input.expectedConcurrencyValue !== undefined) {
     params.push(input.expectedConcurrencyValue);
-    sql += ` AND ${quoteIdent(input.concurrencyField)} = $${params.length}`;
+    sql += ` AND ${quoteIdent(input.concurrencyField, dialect)} = ${ph(params, dialect)}`;
   }
 
   return { sql, params };
@@ -200,21 +230,24 @@ export function buildFindByIdsQuery(input: {
   primaryKey: string;
   ids: unknown[];
   forUpdate?: boolean;
+  dialect?: SqlDialect;
 }): BoundQuery {
+  const dialect = input.dialect ?? "postgres";
   if (input.ids.length === 0) {
     throw new AppError("INVALID_QUERY", "شناسه رکورد لازم است.");
   }
-  const table = input.schema
-    ? `${quoteIdent(input.schema)}.${quoteIdent(input.table)}`
-    : quoteIdent(input.table);
+  let table = qualifiedTable(input.table, input.schema, dialect);
+  if (input.forUpdate && dialect === "mssql") {
+    table = `${table} WITH (UPDLOCK, ROWLOCK, HOLDLOCK)`;
+  }
   const params: unknown[] = [];
   const placeholders = input.ids.map((id) => {
     params.push(id);
-    return `$${params.length}`;
+    return ph(params, dialect);
   });
-  const selectList = input.columns.map(quoteIdent).join(", ");
-  let sql = `SELECT ${selectList} FROM ${table} WHERE ${quoteIdent(input.primaryKey)} IN (${placeholders.join(", ")})`;
-  if (input.forUpdate) {
+  const selectList = input.columns.map((column) => quoteIdent(column, dialect)).join(", ");
+  let sql = `SELECT ${selectList} FROM ${table} WHERE ${quoteIdent(input.primaryKey, dialect)} IN (${placeholders.join(", ")})`;
+  if (input.forUpdate && dialect !== "mssql") {
     sql += " FOR UPDATE";
   }
   return { sql, params };

@@ -46,6 +46,16 @@ e2e/            Playwright
 
 به `.env.example` مراجعه کنید. Secret را commit نکنید.
 
+دیتابیس‌های مقصد با `ALLOWED_TARGET_DATABASE_ENVS` و `ALLOWED_TARGETS` (قالب `ENV_KEY:table`) تعریف می‌شوند. Connection string همان کلید env است که در Spec با `databaseEnv` ارجاع داده می‌شود.
+
+برای نمونه MSSQL (`HsePlatform.hse_incidents`):
+
+```bash
+pnpm db:seed:mssql
+```
+
+سپس در برنامه Use Case «اصلاح وضعیت حادثه HSE» را باز کنید.
+
 برای SSO، `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` را ست کنید.
 
 ## Docker کامل

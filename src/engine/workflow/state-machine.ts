@@ -10,7 +10,10 @@ const TRANSITIONS: Record<CorrectionStatus, CorrectionStatus[]> = {
   APPROVED: ["EXECUTING", "FAILED"],
   REJECTED: [],
   EXECUTING: ["COMPLETED", "FAILED"],
-  COMPLETED: [],
+  COMPLETED: ["PENDING_ROLLBACK", "ROLLING_BACK"],
+  PENDING_ROLLBACK: ["ROLLING_BACK", "COMPLETED"],
+  ROLLING_BACK: ["ROLLED_BACK", "COMPLETED"],
+  ROLLED_BACK: [],
   FAILED: [],
 };
 
@@ -30,4 +33,8 @@ export function assertTransition(from: CorrectionStatus, to: CorrectionStatus) {
 
 export function executableStatuses(): CorrectionStatus[] {
   return ["PREVIEWED", "APPROVED"];
+}
+
+export function historyStatuses(): CorrectionStatus[] {
+  return ["COMPLETED", "PENDING_ROLLBACK", "ROLLING_BACK", "ROLLED_BACK"];
 }

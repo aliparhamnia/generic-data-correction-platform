@@ -4,9 +4,11 @@ import { validateProposedChanges } from "@/engine/validation/runtime";
 import { correctionSpecSchema } from "@/engine/spec/schema";
 import { hasPermission } from "@/engine/authorization/rbac";
 import { canTransition } from "@/engine/workflow/state-machine";
+import { assertSpecSafety } from "@/engine/spec/registry";
 import orderSpec from "../specs/fix-order-status.json";
 
 const spec = correctionSpecSchema.parse(orderSpec);
+const operation = spec.operations[0];
 
 describe("security", () => {
   it("treats sql injection payloads as bound values", () => {
@@ -36,9 +38,19 @@ describe("security", () => {
   });
 
   it("does not include unauthorized tables in the environment allow-list", async () => {
-    const { getAllowedTargetTables } = await import("@/lib/env");
-    expect(getAllowedTargetTables().has("orders")).toBe(true);
-    expect(getAllowedTargetTables().has("pg_shadow")).toBe(false);
+    const { isTargetAllowed, isAllowedDatabaseEnv } = await import("@/lib/env");
+    expect(isTargetAllowed("TARGET_DATABASE_URL", "orders")).toBe(true);
+    expect(isTargetAllowed("TARGET_DATABASE_URL", "pg_shadow")).toBe(false);
+    expect(isAllowedDatabaseEnv("AUTH_SECRET")).toBe(false);
+  });
+
+  it("rejects specs that point at forbidden env keys", () => {
+    expect(() =>
+      assertSpecSafety({
+        ...spec,
+        operations: [{ ...operation, databaseEnv: "AUTH_SECRET" }],
+      }),
+    ).toThrow();
   });
 
   it("blocks viewer from submitting corrections", () => {
@@ -52,7 +64,7 @@ describe("security", () => {
 
   it("rejects updates to non-editable fields at validation layer", () => {
     const issues = validateProposedChanges(
-      spec,
+      operation,
       { customer_id: "cust-hacked" },
       { id: "ord-1", customer_id: "cust-1", status: "PENDING" },
     );

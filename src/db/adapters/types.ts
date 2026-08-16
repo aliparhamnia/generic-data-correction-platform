@@ -39,3 +39,17 @@ export interface DatabaseAdapter {
   executeUpdate(input: UpdateRecordInput): Promise<number>;
   executeTransaction<T>(fn: (adapter: DatabaseAdapter) => Promise<T>): Promise<T>;
 }
+
+export function serializeRow(row: RecordRow): RecordRow {
+  const out: RecordRow = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (typeof value === "bigint") {
+      out[key] = value.toString();
+    } else if (value instanceof Date) {
+      out[key] = value.toISOString();
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}

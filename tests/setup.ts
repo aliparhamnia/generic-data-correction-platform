@@ -1,7 +1,9 @@
 process.env.DATABASE_URL ||= "postgresql://gdcp:gdcp@localhost:5433/app";
 process.env.TARGET_DATABASE_URL ||= "postgresql://gdcp:gdcp@localhost:5433/target";
 process.env.AUTH_SECRET ||= "test-secret-test-secret-32chars";
-process.env.ALLOWED_TARGET_TABLES ||= "orders,customers,payments";
+process.env.ALLOWED_TARGET_DATABASE_ENVS ||= "TARGET_DATABASE_URL";
+process.env.ALLOWED_TARGETS ||=
+  "TARGET_DATABASE_URL:orders,TARGET_DATABASE_URL:customers,TARGET_DATABASE_URL:payments";
 process.env.TRUSTED_PROXY_COUNT ||= "0";
 
 try {

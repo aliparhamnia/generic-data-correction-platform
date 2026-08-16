@@ -4,72 +4,79 @@
   "description": "اصلاح وضعیت سفارش‌هایی که پرداخت موفق دارند اما وضعیت سفارش به‌روز نشده است",
   "version": 1,
   "enabled": true,
-  "target": {
-    "table": "orders",
-    "primaryKey": "id",
-    "concurrencyField": "updated_at"
-  },
-  "search": {
-    "type": "query",
-    "allowedFilters": [
-      {
-        "field": "id",
-        "label": "شناسه سفارش",
-        "type": "string",
-        "operator": "equals",
-        "required": false
-      },
-      {
-        "field": "customer_id",
-        "label": "شناسه مشتری",
-        "type": "string",
-        "operator": "equals",
-        "required": false
-      }
-    ],
-    "baseConditions": [
-      {
-        "field": "payment_status",
-        "operator": "equals",
-        "value": "PAID"
-      },
-      {
-        "field": "status",
-        "operator": "equals",
-        "value": "PENDING"
-      }
-    ],
-    "select": ["id", "customer_id", "status", "payment_status", "updated_at"],
-    "defaultLimit": 50,
-    "maxLimit": 100
-  },
-  "selection": {
-    "mode": "multiple",
-    "maxRecords": 50
-  },
-  "editableFields": [
+  "operations": [
     {
-      "field": "status",
-      "label": "وضعیت سفارش",
-      "type": "select",
-      "required": true,
-      "options": ["PENDING", "PAID", "FAILED", "CANCELLED"]
+      "id": "order-status",
+      "databaseEnv": "TARGET_DATABASE_URL",
+      "engine": "postgres",
+      "target": {
+        "table": "orders",
+        "primaryKey": "id",
+        "concurrencyField": "updated_at"
+      },
+      "search": {
+        "type": "query",
+        "allowedFilters": [
+          {
+            "field": "id",
+            "label": "شناسه سفارش",
+            "type": "string",
+            "operator": "equals",
+            "required": false
+          },
+          {
+            "field": "customer_id",
+            "label": "شناسه مشتری",
+            "type": "string",
+            "operator": "equals",
+            "required": false
+          }
+        ],
+        "baseConditions": [
+          {
+            "field": "payment_status",
+            "operator": "equals",
+            "value": "PAID"
+          },
+          {
+            "field": "status",
+            "operator": "equals",
+            "value": "PENDING"
+          }
+        ],
+        "select": ["id", "customer_id", "status", "payment_status", "updated_at"],
+        "defaultLimit": 50,
+        "maxLimit": 100
+      },
+      "selection": {
+        "mode": "multiple",
+        "maxRecords": 50
+      },
+      "editableFields": [
+        {
+          "field": "status",
+          "label": "وضعیت سفارش",
+          "type": "select",
+          "required": true,
+          "options": ["PENDING", "PAID", "FAILED", "CANCELLED"]
+        }
+      ],
+      "validation": [
+        {
+          "type": "required",
+          "field": "status"
+        },
+        {
+          "type": "enum",
+          "field": "status",
+          "values": ["PENDING", "PAID", "FAILED", "CANCELLED"]
+        }
+      ],
+      "update": {
+        "strategy": "update-by-primary-key"
+      }
     }
   ],
-  "validation": [
-    {
-      "type": "required",
-      "field": "status"
-    },
-    {
-      "type": "enum",
-      "field": "status",
-      "values": ["PENDING", "PAID", "FAILED", "CANCELLED"]
-    }
-  ],
-  "update": {
-    "strategy": "update-by-primary-key"
-  },
   "approval": {
     "required": false,
     "secondApprovalRequired": false

@@ -10,11 +10,7 @@
     "description",
     "version",
     "enabled",
-    "target",
-    "search",
-    "selection",
-    "editableFields",
-    "update",
+    "operations",
     "approval",
     "audit"
   ],
@@ -24,61 +20,10 @@
     "description": { "type": "string", "minLength": 1 },
     "version": { "type": "integer", "minimum": 1 },
     "enabled": { "type": "boolean" },
-    "target": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["table", "primaryKey"],
-      "properties": {
-        "table": { "type": "string" },
-        "primaryKey": { "type": "string" },
-        "schema": { "type": "string" },
-        "concurrencyField": { "type": "string" }
-      }
-    },
-    "search": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["type", "allowedFilters", "select"],
-      "properties": {
-        "type": { "const": "query" },
-        "allowedFilters": { "type": "array", "items": { "$ref": "#/$defs/allowedFilter" } },
-        "baseConditions": { "type": "array", "items": { "$ref": "#/$defs/condition" } },
-        "select": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
-        "sort": {
-          "type": "object",
-          "required": ["field", "direction"],
-          "properties": {
-            "field": { "type": "string" },
-            "direction": { "enum": ["asc", "desc"] }
-          }
-        },
-        "defaultLimit": { "type": "integer", "minimum": 1, "maximum": 500 },
-        "maxLimit": { "type": "integer", "minimum": 1, "maximum": 500 }
-      }
-    },
-    "selection": {
-      "type": "object",
-      "required": ["mode", "maxRecords"],
-      "properties": {
-        "mode": { "enum": ["single", "multiple"] },
-        "maxRecords": { "type": "integer", "minimum": 1, "maximum": 200 }
-      }
-    },
-    "editableFields": {
+    "operations": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/editableField" }
-    },
-    "validation": {
-      "type": "array",
-      "items": { "$ref": "#/$defs/validationRule" }
-    },
-    "update": {
-      "type": "object",
-      "required": ["strategy"],
-      "properties": {
-        "strategy": { "const": "update-by-primary-key" }
-      }
+      "items": { "$ref": "#/$defs/operation" }
     },
     "approval": {
       "type": "object",
@@ -97,6 +42,81 @@
     }
   },
   "$defs": {
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "databaseEnv",
+        "engine",
+        "target",
+        "search",
+        "selection",
+        "editableFields",
+        "update"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "databaseEnv": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+        "engine": { "enum": ["postgres", "mssql", "mysql"] },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["table", "primaryKey"],
+          "properties": {
+            "table": { "type": "string" },
+            "primaryKey": { "type": "string" },
+            "schema": { "type": "string" },
+            "concurrencyField": { "type": "string" }
+          }
+        },
+        "search": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "allowedFilters", "select"],
+          "properties": {
+            "type": { "const": "query" },
+            "allowedFilters": { "type": "array", "items": { "$ref": "#/$defs/allowedFilter" } },
+            "baseConditions": { "type": "array", "items": { "$ref": "#/$defs/condition" } },
+            "select": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+            "sort": {
+              "type": "object",
+              "required": ["field", "direction"],
+              "properties": {
+                "field": { "type": "string" },
+                "direction": { "enum": ["asc", "desc"] }
+              }
+            },
+            "defaultLimit": { "type": "integer", "minimum": 1, "maximum": 500 },
+            "maxLimit": { "type": "integer", "minimum": 1, "maximum": 500 }
+          }
+        },
+        "selection": {
+          "type": "object",
+          "required": ["mode", "maxRecords"],
+          "properties": {
+            "mode": { "enum": ["single", "multiple"] },
+            "maxRecords": { "type": "integer", "minimum": 1, "maximum": 200 }
+          }
+        },
+        "editableFields": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/editableField" }
+        },
+        "validation": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/validationRule" }
+        },
+        "update": {
+          "type": "object",
+          "required": ["strategy"],
+          "properties": {
+            "strategy": { "const": "update-by-primary-key" }
+          }
+        }
+      }
+    },
     "condition": {
       "type": "object",
       "required": ["field", "operator"],

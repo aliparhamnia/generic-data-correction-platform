@@ -18,7 +18,10 @@ export default async function AdminPage() {
     <div className="space-y-10">
       <div>
         <h1 className="text-2xl font-bold">مدیریت</h1>
-        <p className="text-muted-foreground">فعال/غیرفعال‌سازی مشخصات، اعتبارسنجی و مدیریت نقش‌ها. هیچ کنسول SQL وجود ندارد.</p>
+        <p className="text-muted-foreground">
+          فعال/غیرفعال‌سازی مشخصات، دانلود JSON برای بررسی، اعتبارسنجی، مدیریت نقش‌ها و بازنشانی رمز عبور. هیچ کنسول
+          SQL وجود ندارد.
+        </p>
       </div>
       <section className="space-y-4">
         <h2 className="text-xl font-semibold">موارد استفاده</h2>

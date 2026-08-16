@@ -20,4 +20,16 @@ describe("state machine", () => {
     expect(canTransition("COMPLETED", "EDITING")).toBe(false);
     expect(() => assertTransition("COMPLETED", "EDITING")).toThrow();
   });
+
+  it("allows rollback of a completed request and forbids a second rollback", () => {
+    expect(canTransition("COMPLETED", "PENDING_ROLLBACK")).toBe(true);
+    expect(canTransition("COMPLETED", "ROLLING_BACK")).toBe(true);
+    expect(canTransition("PENDING_ROLLBACK", "ROLLING_BACK")).toBe(true);
+    expect(canTransition("PENDING_ROLLBACK", "COMPLETED")).toBe(true);
+    expect(canTransition("ROLLING_BACK", "ROLLED_BACK")).toBe(true);
+    expect(canTransition("ROLLING_BACK", "COMPLETED")).toBe(true);
+    expect(canTransition("ROLLED_BACK", "ROLLING_BACK")).toBe(false);
+    expect(canTransition("ROLLED_BACK", "COMPLETED")).toBe(false);
+    expect(() => assertTransition("ROLLED_BACK", "ROLLING_BACK")).toThrow();
+  });
 });

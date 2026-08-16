@@ -13,7 +13,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV AUTH_SECRET=build-time-only-not-for-runtime
 ENV DATABASE_URL=postgresql://gdcp:gdcp@localhost:5432/app
 ENV TARGET_DATABASE_URL=postgresql://gdcp:gdcp@localhost:5432/target
-ENV ALLOWED_TARGET_TABLES=orders,customers,payments
+ENV ALLOWED_TARGET_DATABASE_ENVS=TARGET_DATABASE_URL
+ENV ALLOWED_TARGETS=TARGET_DATABASE_URL:orders,TARGET_DATABASE_URL:customers,TARGET_DATABASE_URL:payments
 RUN pnpm db:generate && pnpm build
 
 FROM node:22-alpine AS runner

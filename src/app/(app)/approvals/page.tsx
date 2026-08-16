@@ -16,7 +16,9 @@ export default async function ApprovalsPage() {
           id: request.id,
           useCaseId: request.useCaseId,
           useCaseVersion: request.useCaseVersion,
+          status: request.status as "PENDING_APPROVAL" | "PENDING_ROLLBACK",
           reason: request.reason,
+          rollbackReason: request.rollbackReason,
           createdBy: request.createdBy,
           items: request.items.map((item) => ({
             recordId: item.recordId,

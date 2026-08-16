@@ -24,6 +24,9 @@ enum CorrectionStatus {
   REJECTED
   EXECUTING
   COMPLETED
+  PENDING_ROLLBACK
+  ROLLING_BACK
+  ROLLED_BACK
   FAILED
 }
 
@@ -39,6 +42,8 @@ model User {
   sessions      Session[]
   createdRequests  CorrectionRequest[] @relation("CreatedBy")
   approvedRequests CorrectionRequest[] @relation("ApprovedBy")
+  rolledBackRequests CorrectionRequest[] @relation("RolledBackBy")
+  rollbackRequestedRequests CorrectionRequest[] @relation("RollbackRequestedBy")
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -98,6 +103,12 @@ model CorrectionRequest {
   approvedAt       DateTime?
   executedAt       DateTime?
   error            String?
+  rollbackReason   String?
+  rolledBackAt     DateTime?
+  rolledBackById   String?
+  rolledBackBy     User?             @relation("RolledBackBy", fields: [rolledBackById], references: [id])
+  rollbackRequestedById String?
+  rollbackRequestedBy User?          @relation("RollbackRequestedBy", fields: [rollbackRequestedById], references: [id])
   items            CorrectionRequestItem[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
@@ -111,6 +122,8 @@ model CorrectionRequestItem {
   id                String            @id @default(cuid())
   requestId         String
   request           CorrectionRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  operationId       String
+  databaseEnv       String
   targetTable       String
   recordId          String
   beforeData        Json
@@ -119,6 +132,7 @@ model CorrectionRequestItem {
   expectedUpdatedAt DateTime?
 
   @@index([requestId])
+  @@index([operationId])
 }
 
 model AuditLog {

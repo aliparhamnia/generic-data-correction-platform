@@ -53,3 +53,20 @@ export function recordsConflict(
 ): boolean {
   return computeChangedFields(expected, actual, fields).length > 0;
 }
+
+export type RollbackRowState = "already_restored" | "ready" | "conflict";
+
+export function classifyRollbackRow(
+  current: Record<string, unknown>,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  fields: string[],
+): RollbackRowState {
+  if (!recordsConflict(before, current, fields)) {
+    return "already_restored";
+  }
+  if (!recordsConflict(after, current, fields)) {
+    return "ready";
+  }
+  return "conflict";
+}

@@ -1,3 +1,5 @@
+export type SqlDialect = "postgres" | "mysql" | "mssql";
+
 export const IMMUTABLE_COLUMNS = new Set([
   "id",
   "created_at",
@@ -20,9 +22,52 @@ export function assertSafeIdentifier(value: string): string {
   return value;
 }
 
-export function quoteIdent(value: string): string {
+export function quoteIdent(value: string, dialect: SqlDialect = "postgres"): string {
   const safe = assertSafeIdentifier(value);
+  if (dialect === "mysql") {
+    return `\`${safe}\``;
+  }
+  if (dialect === "mssql") {
+    return `[${safe}]`;
+  }
   return `"${safe}"`;
+}
+
+export function placeholder(index: number, dialect: SqlDialect = "postgres"): string {
+  if (dialect === "mysql") {
+    return "?";
+  }
+  if (dialect === "mssql") {
+    return `@p${index}`;
+  }
+  return `$${index}`;
+}
+
+export function castToText(column: string, dialect: SqlDialect = "postgres"): string {
+  if (dialect === "mysql") {
+    return `CAST(${column} AS CHAR)`;
+  }
+  if (dialect === "mssql") {
+    return `CAST(${column} AS NVARCHAR(MAX))`;
+  }
+  return `${column}::text`;
+}
+
+export function nowExpression(dialect: SqlDialect = "postgres"): string {
+  if (dialect === "mysql") {
+    return "NOW(3)";
+  }
+  if (dialect === "mssql") {
+    return "SYSUTCDATETIME()";
+  }
+  return "NOW()";
+}
+
+export function countExpression(dialect: SqlDialect = "postgres"): string {
+  if (dialect === "postgres") {
+    return "COUNT(*)::int AS count";
+  }
+  return "COUNT(*) AS count";
 }
 
 export function isImmutableColumn(column: string): boolean {
