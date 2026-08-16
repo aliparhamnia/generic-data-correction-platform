@@ -1,0 +1,105 @@
+{
+  "id": "fix-customer-account-state",
+  "name": "اصلاح وضعیت حساب مشتری",
+  "description": "اصلاح state و is_active ناسازگار در حساب مشتری",
+  "version": 1,
+  "enabled": true,
+  "target": {
+    "table": "customers",
+    "primaryKey": "id",
+    "concurrencyField": "updated_at"
+  },
+  "search": {
+    "type": "query",
+    "allowedFilters": [
+      {
+        "field": "id",
+        "label": "شناسه مشتری",
+        "type": "string",
+        "operator": "equals",
+        "required": false
+      },
+      {
+        "field": "email",
+        "label": "ایمیل",
+        "type": "string",
+        "operator": "contains",
+        "required": false
+      }
+    ],
+    "baseConditions": [],
+    "select": ["id", "email", "state", "is_active", "updated_at"],
+    "defaultLimit": 50,
+    "maxLimit": 100
+  },
+  "selection": {
+    "mode": "multiple",
+    "maxRecords": 50
+  },
+  "editableFields": [
+    {
+      "field": "state",
+      "label": "وضعیت حساب",
+      "type": "select",
+      "required": true,
+      "options": ["ACTIVE", "INACTIVE", "SUSPENDED"]
+    },
+    {
+      "field": "is_active",
+      "label": "فعال است",
+      "type": "boolean",
+      "required": true
+    }
+  ],
+  "validation": [
+    {
+      "type": "required",
+      "field": "state"
+    },
+    {
+      "type": "enum",
+      "field": "state",
+      "values": ["ACTIVE", "INACTIVE", "SUSPENDED"]
+    },
+    {
+      "type": "conditional",
+      "when": {
+        "field": "state",
+        "operator": "equals",
+        "value": "ACTIVE"
+      },
+      "rules": [
+        {
+          "field": "is_active",
+          "operator": "equals",
+          "value": true
+        }
+      ]
+    },
+    {
+      "type": "conditional",
+      "when": {
+        "field": "state",
+        "operator": "equals",
+        "value": "INACTIVE"
+      },
+      "rules": [
+        {
+          "field": "is_active",
+          "operator": "equals",
+          "value": false
+        }
+      ]
+    }
+  ],
+  "update": {
+    "strategy": "update-by-primary-key"
+  },
+  "approval": {
+    "required": true,
+    "secondApprovalRequired": false
+  },
+  "audit": {
+    "reasonRequired": true
+  }
+}

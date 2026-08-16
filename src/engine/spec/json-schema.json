@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gdcp.local/correction-spec.schema.json",
+  "title": "CorrectionSpec",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "description",
+    "version",
+    "enabled",
+    "target",
+    "search",
+    "selection",
+    "editableFields",
+    "update",
+    "approval",
+    "audit"
+  ],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "name": { "type": "string", "minLength": 1 },
+    "description": { "type": "string", "minLength": 1 },
+    "version": { "type": "integer", "minimum": 1 },
+    "enabled": { "type": "boolean" },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["table", "primaryKey"],
+      "properties": {
+        "table": { "type": "string" },
+        "primaryKey": { "type": "string" },
+        "schema": { "type": "string" },
+        "concurrencyField": { "type": "string" }
+      }
+    },
+    "search": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "allowedFilters", "select"],
+      "properties": {
+        "type": { "const": "query" },
+        "allowedFilters": { "type": "array", "items": { "$ref": "#/$defs/allowedFilter" } },
+        "baseConditions": { "type": "array", "items": { "$ref": "#/$defs/condition" } },
+        "select": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "sort": {
+          "type": "object",
+          "required": ["field", "direction"],
+          "properties": {
+            "field": { "type": "string" },
+            "direction": { "enum": ["asc", "desc"] }
+          }
+        },
+        "defaultLimit": { "type": "integer", "minimum": 1, "maximum": 500 },
+        "maxLimit": { "type": "integer", "minimum": 1, "maximum": 500 }
+      }
+    },
+    "selection": {
+      "type": "object",
+      "required": ["mode", "maxRecords"],
+      "properties": {
+        "mode": { "enum": ["single", "multiple"] },
+        "maxRecords": { "type": "integer", "minimum": 1, "maximum": 200 }
+      }
+    },
+    "editableFields": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/editableField" }
+    },
+    "validation": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/validationRule" }
+    },
+    "update": {
+      "type": "object",
+      "required": ["strategy"],
+      "properties": {
+        "strategy": { "const": "update-by-primary-key" }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "required": ["required"],
+      "properties": {
+        "required": { "type": "boolean" },
+        "secondApprovalRequired": { "type": "boolean" }
+      }
+    },
+    "audit": {
+      "type": "object",
+      "required": ["reasonRequired"],
+      "properties": {
+        "reasonRequired": { "type": "boolean" }
+      }
+    }
+  },
+  "$defs": {
+    "condition": {
+      "type": "object",
+      "required": ["field", "operator"],
+      "properties": {
+        "field": { "type": "string" },
+        "operator": {
+          "enum": [
+            "equals",
+            "notEquals",
+            "contains",
+            "startsWith",
+            "endsWith",
+            "greaterThan",
+            "lessThan",
+            "greaterThanOrEqual",
+            "lessThanOrEqual",
+            "in",
+            "isNull",
+            "isNotNull",
+            "between"
+          ]
+        },
+        "value": true
+      }
+    },
+    "allowedFilter": {
+      "type": "object",
+      "required": ["field", "type", "operator"],
+      "properties": {
+        "field": { "type": "string" },
+        "label": { "type": "string" },
+        "type": { "type": "string" },
+        "operator": { "type": "string" },
+        "required": { "type": "boolean" },
+        "options": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "editableField": {
+      "type": "object",
+      "required": ["field", "label", "type"],
+      "properties": {
+        "field": { "type": "string" },
+        "label": { "type": "string" },
+        "type": { "type": "string" },
+        "required": { "type": "boolean" },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "nullable": { "type": "boolean" }
+      }
+    },
+    "validationRule": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string" },
+        "field": { "type": "string" },
+        "value": true,
+        "values": { "type": "array" },
+        "pattern": { "type": "string" },
+        "message": { "type": "string" },
+        "when": { "$ref": "#/$defs/condition" },
+        "rules": { "type": "array", "items": { "$ref": "#/$defs/condition" } }
+      }
+    }
+  }
+}

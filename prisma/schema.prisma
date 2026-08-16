@@ -1,0 +1,152 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  VIEWER
+  OPERATOR
+  APPROVER
+  ADMIN
+}
+
+enum CorrectionStatus {
+  DRAFT
+  SEARCHED
+  EDITING
+  PREVIEWED
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  EXECUTING
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  role          Role      @default(VIEWER)
+  accounts      Account[]
+  sessions      Session[]
+  createdRequests  CorrectionRequest[] @relation("CreatedBy")
+  approvedRequests CorrectionRequest[] @relation("ApprovedBy")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model SpecOverride {
+  useCaseId String   @id
+  enabled   Boolean
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+}
+
+model CorrectionRequest {
+  id               String            @id @default(cuid())
+  useCaseId        String
+  useCaseVersion   Int
+  status           CorrectionStatus  @default(DRAFT)
+  reason           String?
+  searchParameters Json?
+  createdById      String
+  createdBy        User              @relation("CreatedBy", fields: [createdById], references: [id])
+  approvedById     String?
+  approvedBy       User?             @relation("ApprovedBy", fields: [approvedById], references: [id])
+  approvedAt       DateTime?
+  executedAt       DateTime?
+  error            String?
+  items            CorrectionRequestItem[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([status])
+  @@index([useCaseId])
+  @@index([createdById])
+}
+
+model CorrectionRequestItem {
+  id                String            @id @default(cuid())
+  requestId         String
+  request           CorrectionRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  targetTable       String
+  recordId          String
+  beforeData        Json
+  afterData         Json
+  changedFields     Json
+  expectedUpdatedAt DateTime?
+
+  @@index([requestId])
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  timestamp      DateTime @default(now())
+  userId         String
+  username       String
+  ipAddress      String?
+  userAgent      String?
+  requestId      String
+  sessionId      String?
+  useCaseId      String
+  useCaseVersion Int
+  action         String
+  targetTable    String
+  targetRecordId String
+  reason         String?
+  status         String
+  beforeData     Json
+  afterData      Json
+  changedFields  Json
+  database       String
+  durationMs     Int?
+  error          String?
+
+  @@index([timestamp])
+  @@index([useCaseId])
+  @@index([userId])
+  @@index([targetTable, targetRecordId])
+  @@index([requestId])
+}
